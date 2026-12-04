@@ -37,4 +37,8 @@ def get_devices():
     Returns:
         list<BluetoothDevice>: linux registred bluetooths devices
     """
-    return [bluetooth_device_factory(device_path) for device_path in get_devices_paths()]
+    return [
+        device
+        for device in (bluetooth_device_factory(device_path) for device_path in get_devices_paths())
+        if device is not None
+    ]

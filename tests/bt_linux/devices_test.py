@@ -25,6 +25,7 @@ class TestDevices:
             "A4:6B:6C:9D:E2:FB/B6:C2:D3:E5:F2:0D",
             "A4:6B:6C:9D:E2:FB/C2:9E:1D:E2:3D:A5",
             "A4:6B:6C:9D:E2:FB/D1:8A:4E:71:5D:C1",
+            "A4:6B:6C:9D:E2:FB/E4:5F:01:23:45:67",
             "B4:6B:6C:9D:E2:FB/A4:80:1D:C5:4F:7E",
             "B4:6B:6C:9D:E2:FB/B8:94:A5:FD:F1:0A",
             "B4:6B:6C:9D:E2:FB/C4:72:B3:6F:82:42",
@@ -46,8 +47,12 @@ class TestDevices:
             "B8:94:A5:FD:F1:0A",
             "C4:72:B3:6F:82:42",
         ]
-        actual_macs = [device.mac for device in get_devices()]
+        ble_mac = "E4:5F:01:23:45:67"
+        devices = get_devices()
+        actual_macs = [device.mac for device in devices]
         assert sorted(actual_macs) == sorted(expected_macs)
+        assert ble_mac not in actual_macs
+        assert all(device is not None for device in devices)
 
     def test_get_devices__source(self):
         for device in get_devices():
