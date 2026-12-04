@@ -2,6 +2,7 @@ from pytest import fixture
 from unittest.mock import patch
 from bt_dualboot.bt_sync_manager import BtSyncManager
 from bt_dualboot.bluetooth_device import BluetoothDevice
+from bt_dualboot.bt_windows.convert import mac_to_reg_key, hex_string_to_reg_value
 
 # EXPERIMENTAL:
 # import windows_registry_test fixtures
@@ -14,6 +15,20 @@ from tests.bt_linux.shared_fixtures import *
 
 SAMPLE_PUSH_MAC1 = "C2:9E:1D:E2:3D:A5"
 SAMPLE_PUSH_MAC2 = "B8:94:A5:FD:F1:0A"
+
+ADAPTER_MAC = "A4:6B:6C:9D:E2:FB"
+DEVICE_MAC_A = "A4:BF:C6:D0:E5:FF"
+DEVICE_MAC_B = "B6:C2:D3:E5:F2:0D"
+PAIRING_KEY_A = "A43C6BD9E1592C1FFA0DE17F3DB6F38B"
+PAIRING_KEY_B = "A515CBE4E8F2E236FF999C0A53369EF6"
+
+
+class FakeWindowsRegistry:
+    def __init__(self):
+        self.imported = []
+
+    def import_dict(self, data_dict, *args, **kwargs):
+        self.imported.append(data_dict)
 
 
 @fixture
@@ -123,3 +138,29 @@ class TestBtSyncManager__push:
     def test_push_updates_multiple_devices(self, sync_manager):
         sync_manager.push([SAMPLE_PUSH_MAC1, SAMPLE_PUSH_MAC2])
         assert sync_manager.devices_needs_sync() == []
+
+
+class TestBtSyncManager__update_windows_registry:
+    def test_keeps_all_devices_of_same_adapter(self):
+        windows_registry = FakeWindowsRegistry()
+        sync_manager = BtSyncManager(windows_registry)
+        device_a = BluetoothDevice(
+            mac=DEVICE_MAC_A, adapter_mac=ADAPTER_MAC, pairing_key=PAIRING_KEY_A
+        )
+        device_b = BluetoothDevice(
+            mac=DEVICE_MAC_B, adapter_mac=ADAPTER_MAC, pairing_key=PAIRING_KEY_B
+        )
+
+        sync_manager._update_windows_registry([device_a, device_b])
+
+        assert len(windows_registry.imported) == 1
+        imported = windows_registry.imported[0]
+
+        section_key = sync_manager._get_reg_adapter_section_key(device_a)
+        assert list(imported.keys()) == [section_key]
+
+        expected_section = {
+            f'"{mac_to_reg_key(DEVICE_MAC_A)}"': hex_string_to_reg_value(PAIRING_KEY_A),
+            f'"{mac_to_reg_key(DEVICE_MAC_B)}"': hex_string_to_reg_value(PAIRING_KEY_B),
+        }
+        assert imported[section_key] == expected_section

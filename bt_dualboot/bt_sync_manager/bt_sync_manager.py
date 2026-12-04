@@ -190,7 +190,7 @@ class BtSyncManager:
             section_key = self._get_reg_adapter_section_key(device)
             device_key = f'"{mac_to_reg_key(device.mac)}"'
             pairing_key = hex_string_to_reg_value(device.pairing_key)
-            for_import[section_key] = {device_key: pairing_key}
+            for_import.setdefault(section_key, {})[device_key] = pairing_key
 
         self.windows_registry.import_dict(for_import)
 
