@@ -1,0 +1,12 @@
+[General]
+Name=MX Anywhere 3
+SupportedTechnologies=LE;
+Trusted=true
+Blocked=false
+
+[LongTermKey]
+Key=4C6F676974656368204D58
+Type=1
+EncSize=16
+EDiv=12345
+ERand=67890

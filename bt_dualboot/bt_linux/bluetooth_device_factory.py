@@ -36,7 +36,7 @@ def extract_info(device_info_path):
     return {
         "name":         config.get("General", "Name"),
         "class":        config.get("General", "Class", fallback=None),
-        "pairing_key":  config.get("LinkKey", "Key"),
+        "pairing_key":  config.get("LinkKey", "Key", fallback=None),
     }
     # fmt: on
 
@@ -48,11 +48,17 @@ def bluetooth_device_factory(device_info_path):
         device_info_path (str): Kind of .../foo/A4:6B:6C:9D:E2:FB/B6:C2:D3:E5:F2:0D/info
 
     Returns:
-        BluetoothDevice
+        BluetoothDevice|None: None when path has no valid adapter/device MAC
+            or when device has no LinkKey (e.g. BLE devices)
     """
 
     macs = extract_macs(device_info_path)
+    if macs is None:
+        return None
+
     info = extract_info(device_info_path)
+    if info["pairing_key"] is None:
+        return None
 
     return BluetoothDevice(
         source=BluetoothDevice.source_linux(),
