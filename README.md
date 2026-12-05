@@ -83,6 +83,12 @@ Syncing...
 
 See [`bt-dualboot -h`](#cli-reference) and chapters below for details.
 
+**Múltiplos adaptadores Bluetooth:** o pareamento é feito por `(device MAC, adapter MAC)`.
+Se o mesmo dispositivo estiver pareado em mais de um adaptador, ele aparece uma vez por
+adaptador nas listagens e `--sync MAC` sincroniza **todos** os pares daquele MAC que estejam
+divergentes, gravando a chave na seção do adaptador correspondente. Pares existentes só no
+Linux continuam listados em "Have to be paired in Windows" e não são gravados.
+
 ## Prerequisites 
 
 * Python 3.6+ installed.

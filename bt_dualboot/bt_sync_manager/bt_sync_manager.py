@@ -1,4 +1,3 @@
-import sys
 from contextlib import contextmanager
 
 # fmt: off
@@ -43,14 +42,17 @@ class BtSyncManager:
         """
         Indexes and chache BluetoothDevice lists both from Linux and Windows
 
+        Devices are paired by (device_mac, adapter_mac) so that the same device
+        paired on multiple Bluetooth adapters is handled per adapter.
+
         !cached
 
         NOTE: this index used to match Windows and Linux devices prior copy&update data
 
         Returns:
-            dict<MAC:list<BluetoothDevice>>:
-                key: device MAC
-                value: (linux_device, windows_device) pair of BluetoothDevice instances
+            dict<(MAC, adapter_MAC):dict>: keys are (device_mac, adapter_mac) tuples
+                (MACs in uppercase); values are dicts like
+                {"linux": BluetoothDevice|None, "windows": BluetoothDevice|None}
         """
         if self.index_cache is not None:
             return self.index_cache
@@ -63,34 +65,12 @@ class BtSyncManager:
         # fmt: on
 
         for device in linux_devices:
-            if device.mac not in index:
-                index[device.mac] = []
-            index[device.mac].append(device)
-
-        problem_devices_macs = [mac for mac, devices in index.items() if len(devices) > 1]
-
-        if len(problem_devices_macs) > 0:
-            # fmt: off
-            print(
-                f"WARNING: Following devices paired on Linux for multiple BT-adapters: {', '.join(problem_devices_macs)}",
-                file=sys.stderr
-            )
-            # fmt: on
+            key = (device.mac.upper(), device.adapter_mac.upper() if device.adapter_mac else None)
+            index.setdefault(key, {"linux": None, "windows": None})["linux"] = device
 
         for device in windows_devices:
-            if device.mac not in index:
-                index[device.mac] = []
-            index[device.mac].append(device)
-
-        problem_devices_macs = [mac for mac, devices in index.items() if len(devices) > 2]
-
-        if len(problem_devices_macs) > 0:
-            # fmt: off
-            print(
-                f"WARNING: Following devices paired on Windows for multiple BT-adapters: {', '.join(problem_devices_macs)}",
-                file=sys.stderr
-            )
-            # fmt: on
+            key = (device.mac.upper(), device.adapter_mac.upper() if device.adapter_mac else None)
+            index.setdefault(key, {"linux": None, "windows": None})["windows"] = device
 
         self.index_cache = index
         return self.index_cache
@@ -105,53 +85,53 @@ class BtSyncManager:
         !uses cached
 
         Returns:
-            list<BluetoothDevice>: which have the same pairing_key for Linux and Windows
+            list<BluetoothDevice>: Linux devices which have the same pairing_key as
+                their Windows counterpart for the same (device_mac, adapter_mac) pair
         """
 
         index = self._index_devices()
 
-        common_devices_macs = [mac for mac, devices in index.items() if len(devices) == 2]
-        synced_devices = [
-            index[mac][0]
-            for mac in common_devices_macs
-            if index[mac][0].pairing_key == index[mac][1].pairing_key
+        return [
+            entry["linux"]
+            for entry in index.values()
+            if entry["linux"] is not None
+            and entry["windows"] is not None
+            and entry["linux"].pairing_key == entry["windows"].pairing_key
         ]
-
-        return synced_devices
 
     def devices_needs_sync(self):
         """
         !uses cached
 
         Returns:
-            list<BluetoothDevice>: which exist both in Linux and Windows, but have different pairing keys
+            list<BluetoothDevice>: Linux devices which exist both in Linux and Windows
+                for the same (device_mac, adapter_mac) pair, but have different pairing keys
         """
         index = self._index_devices()
 
-        common_devices_macs = [mac for mac, devices in index.items() if len(devices) == 2]
-        needs_sync_devices = [
-            index[mac][0]
-            for mac in common_devices_macs
-            if index[mac][0].pairing_key != index[mac][1].pairing_key
+        return [
+            entry["linux"]
+            for entry in index.values()
+            if entry["linux"] is not None
+            and entry["windows"] is not None
+            and entry["linux"].pairing_key != entry["windows"].pairing_key
         ]
-
-        return needs_sync_devices
 
     def devices_absent_windows(self):
         """
         !uses cached
 
         Returns:
-            list<BluetoothDevice>: which exist both in Linux and Windows, but have different pairing keys
+            list<BluetoothDevice>: Linux devices which have no Windows counterpart
+                for the same (device_mac, adapter_mac) pair
         """
 
         index = self._index_devices()
-        single_linux_devices = [
-            devices[0]
-            for mac, devices in index.items()
-            if len(devices) == 1 and devices[0].is_source_linux()
+        return [
+            entry["linux"]
+            for entry in index.values()
+            if entry["linux"] is not None and entry["windows"] is None
         ]
-        return single_linux_devices
 
     def _param_get_macs_list(self, device_or_mac_or_list):
         """Align plural argument to list of devices MACs
@@ -197,6 +177,12 @@ class BtSyncManager:
     def push(self, device_or_mac_or_list, dry_run=False):
         """Copy pairing keys from Linux to Windows, import updates into Windows registry
 
+        A MAC applies to all (device_mac, adapter_mac) pairs of that MAC which need
+        sync (present in both sources with divergent pairing keys). Each pairing key is
+        written into the registry section of the corresponding adapter. Pairs which are
+        absent on Windows are not written and keep being reported by
+        devices_absent_windows().
+
         !updates Windows Hive file
 
         Args:
@@ -205,29 +191,29 @@ class BtSyncManager:
         Raises:
             DeviceNotFoundError
         """
-        target_items_macs = self._param_get_macs_list(device_or_mac_or_list)
+        target_macs = [mac.upper() for mac in self._param_get_macs_list(device_or_mac_or_list)]
+        target_macs_set = set(target_macs)
 
         with self.no_cache():
             index = self._index_devices()
 
-            needs_sync_macs = [device.mac for device in self.devices_needs_sync()]
-            absent_in_needs_sync = set(target_items_macs) - set(needs_sync_macs)
+            needs_sync_macs = {device.mac for device in self.devices_needs_sync()}
+            absent_in_needs_sync = target_macs_set - needs_sync_macs
             if len(absent_in_needs_sync) > 0:
-                macs_msg = ", ".join(list(absent_in_needs_sync))
+                macs_msg = ", ".join(sorted(absent_in_needs_sync))
                 raise DeviceNotFoundError(f"Can't push {macs_msg}! Not found or already in sync!")
 
             devices_for_update = []
-            for device_mac in target_items_macs:
-                if device_mac not in index.keys():
-                    raise DeviceNotFoundError(f"Can't push {device_mac}! Not found!")
+            for (device_mac, _adapter_mac), entry in index.items():
+                if device_mac not in target_macs_set:
+                    continue
 
-                device_linux, device_windows = index[device_mac]
-
-                if not device_linux.is_source_linux():
-                    raise DeviceNotFoundError(f"Can't push {device_mac}! Not found on Linux!")
-
-                if device_windows is None:
-                    raise DeviceNotFoundError(f"Can't push {device_mac}! Not found on Windows!")
+                device_linux = entry["linux"]
+                device_windows = entry["windows"]
+                if device_linux is None or device_windows is None:
+                    continue
+                if device_linux.pairing_key == device_windows.pairing_key:
+                    continue
 
                 device_windows.pairing_key = device_linux.pairing_key
                 devices_for_update.append(device_windows)
